@@ -1,0 +1,10 @@
+{
+  "rules": {
+    "status": {
+      "$deviceId": {
+        ".read": "auth != null && (data.child('ownerUid').val() == auth.uid || data.child('playerUid').val() == auth.uid)",
+        ".write": "auth != null && (!data.exists() || data.child('playerUid').val() == auth.uid || data.child('ownerUid').val() == auth.uid)"
+      }
+    }
+  }
+}
