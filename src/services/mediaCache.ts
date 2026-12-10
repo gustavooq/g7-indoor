@@ -1,4 +1,4 @@
-import { Capacitor, CapacitorHttp } from '@capacitor/core';
+import { Capacitor } from '@capacitor/core';
 import { Directory, Filesystem } from '@capacitor/filesystem';
 import { Preferences } from '@capacitor/preferences';
 import type { DriveMediaItem } from '../types/models';
@@ -50,10 +50,10 @@ function createCapacitorFsAdapter(): CacheFsAdapter {
     },
     async downloadToTemp(url, tmpName) {
       await Filesystem.mkdir({ path: MEDIA_DIR, directory: Directory.Data, recursive: true }).catch(() => {});
-      await CapacitorHttp.downloadFile({
+      await Filesystem.downloadFile({
         url,
-        filePath: `${MEDIA_DIR}/${tmpName}`,
-        fileDirectory: Directory.Data,
+        path: `${MEDIA_DIR}/${tmpName}`,
+        directory: Directory.Data,
       });
     },
     async statSize(fileName) {
