@@ -46,14 +46,19 @@ export async function ensurePlayerAuth(): Promise<{ deviceId: string; playerUid:
 }
 
 export async function createPairingRequest(
-  deviceId: string,
+  _oldDeviceId: string,
   playerUid: string
 ): Promise<string> {
+  const freshDeviceId =
+    typeof crypto !== 'undefined' && crypto.randomUUID
+      ? crypto.randomUUID()
+      : `tv-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+  await Preferences.set({ key: DEVICE_ID_KEY, value: freshDeviceId });
   const code = generatePairingCode();
   if (!db) return code;
   const now = Date.now();
   await setDoc(doc(db, 'pairingCodes', code), {
-    deviceId,
+    deviceId: freshDeviceId,
     playerUid,
     createdAt: now,
     expiresAt: now + 30 * 60 * 1000,
