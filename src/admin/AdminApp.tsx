@@ -1,7 +1,19 @@
 import { useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
 import { doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
-import { Tv, Plus, Settings, LogOut, Wifi, WifiOff, HardDrive } from 'lucide-react';
+import {
+  Tv,
+  Plus,
+  Settings,
+  LogOut,
+  FileText,
+  ArrowLeft,
+  HardDrive,
+  Copy,
+  Check,
+  AlertTriangle,
+  X,
+} from 'lucide-react';
 import { auth, db } from '../lib/firebase';
 import type { DeviceDoc, DeviceStatus } from '../types/models';
 import { claimPairingCode } from '../services/pairing';
@@ -9,6 +21,16 @@ import { deleteDevice, saveDeviceConfig, subscribeOwnerDevices } from '../servic
 import { subscribeDeviceStatus } from '../services/presence';
 import { LoginPage } from './LoginPage';
 import { DeviceEditor } from './DeviceEditor';
+
+function formatTime(ts?: number): string {
+  if (!ts) return '—';
+  return new Date(ts).toLocaleString('pt-BR', {
+    day: '2-digit',
+    month: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
 
 export function AdminApp() {
   const [user, setUser] = useState<User | null>(null);
@@ -19,6 +41,8 @@ export function AdminApp() {
   const [driveApiKey, setDriveApiKey] = useState('');
   const [showPair, setShowPair] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showLogs, setShowLogs] = useState(false);
+  const [copiedLogs, setCopiedLogs] = useState(false);
   const [pairCode, setPairCode] = useState('');
   const [pairName, setPairName] = useState('');
   const [pairError, setPairError] = useState('');
@@ -41,7 +65,6 @@ export function AdminApp() {
     });
     return subscribeOwnerDevices(user.uid, (list) => {
       setDevices(list);
-      if (list.length > 0 && !selectedId) setSelectedId(list[0].id);
     });
   }, [user?.uid]);
 
@@ -55,20 +78,23 @@ export function AdminApp() {
   }, [devices.map((d) => d.id).join(',')]);
 
   if (!authReady) {
-    return <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center">Carregando...</div>;
+    return (
+      <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center">
+        Carregando...
+      </div>
+    );
   }
 
   if (!user) {
     return <LoginPage />;
   }
 
-  const selectedDevice = devices.find((d) => d.id === selectedId) || devices[0] || null;
+  const selectedDevice = selectedId ? devices.find((d) => d.id === selectedId) || null : null;
 
   const handlePair = async () => {
     setPairError('');
     try {
-      const id = await claimPairingCode(pairCode, user.uid, pairName, driveApiKey);
-      setSelectedId(id);
+      await claimPairingCode(pairCode, user.uid, pairName, driveApiKey);
       setPairCode('');
       setPairName('');
       setShowPair(false);
@@ -87,126 +113,176 @@ export function AdminApp() {
     setShowSettings(false);
   };
 
+  const handleCopyLogs = async () => {
+    const lines = devices.map((d) => {
+      const st = statuses[d.id];
+      const warnText = st?.warnings?.length ? st.warnings.join(' | ') : 'Nenhum';
+      return [
+        `[${d.name}] (${d.id})`,
+        `  Status: ${st?.online ? 'Online' : 'Offline'}`,
+        `  Slide atual: ${st?.currentSlide || '—'}`,
+        `  Última sync: ${formatTime(st?.lastSync)}`,
+        `  Cache: ${st?.cacheUsedMB ?? 0}MB | Livre: ${st?.freeStorageMB ?? 0}MB`,
+        `  Alertas: ${warnText}`,
+      ].join('\n');
+    });
+    await navigator.clipboard?.writeText(lines.join('\n\n') || 'Nenhuma TV pareada.');
+    setCopiedLogs(true);
+    window.setTimeout(() => setCopiedLogs(false), 2000);
+  };
+
+  const totalWarnings = devices.reduce(
+    (acc, d) => acc + (statuses[d.id]?.warnings?.length || 0),
+    0
+  );
+
   return (
-    <div className="min-h-screen bg-slate-950 text-white">
-      <header className="border-b border-white/10 bg-slate-900/80 backdrop-blur px-6 py-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <Tv className="w-6 h-6 text-sky-400" />
-          <span className="text-xl font-bold">Mídia Indoor • Painel</span>
-        </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => setShowPair(true)}
-            className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 text-sm font-semibold cursor-pointer"
-          >
-            <Plus className="w-4 h-4" /> Adicionar Tela
-          </button>
-          <button
-            onClick={() => setShowSettings(true)}
-            title="Chave Google Drive API"
-            className="p-2 rounded-xl bg-white/10 hover:bg-white/20 cursor-pointer"
-          >
-            <Settings className="w-4 h-4" />
-          </button>
-          <button
-            onClick={() => auth && signOut(auth)}
-            title="Sair"
-            className="p-2 rounded-xl bg-white/10 hover:bg-rose-600 cursor-pointer"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
+    <div className="min-h-screen bg-slate-950 text-white pb-28">
+      {/* Top Header */}
+      <header className="sticky top-0 z-30 border-b border-white/10 bg-slate-950/85 backdrop-blur-md px-5 py-4">
+        <div className="max-w-4xl mx-auto flex items-center justify-between">
+          {selectedDevice ? (
+            <button
+              onClick={() => setSelectedId(null)}
+              className="flex items-center gap-2 text-slate-200 hover:text-white font-semibold cursor-pointer"
+            >
+              <ArrowLeft className="w-5 h-5" />
+              <span>Voltar ao Painel</span>
+            </button>
+          ) : (
+            <h1 className="text-2xl font-bold tracking-tight">Painel</h1>
+          )}
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setShowLogs(true)}
+              title="Logs dos aparelhos"
+              className="relative p-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 transition cursor-pointer"
+            >
+              <FileText className="w-5 h-5 text-slate-200" />
+              {totalWarnings > 0 && (
+                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-amber-500 text-[10px] font-bold text-slate-950 flex items-center justify-center">
+                  {totalWarnings}
+                </span>
+              )}
+            </button>
+            <button
+              onClick={() => setShowSettings(true)}
+              title="Configurações"
+              className="p-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/10 transition cursor-pointer"
+            >
+              <Settings className="w-5 h-5 text-slate-200" />
+            </button>
+          </div>
         </div>
       </header>
 
-      <div className="max-w-7xl mx-auto p-6 grid lg:grid-cols-12 gap-6">
-        <aside className="lg:col-span-3 space-y-3">
-          <h2 className="text-xs uppercase tracking-wider text-slate-400 font-semibold">
-            Suas Telas ({devices.length})
-          </h2>
-          {devices.length === 0 && (
-            <div className="bg-slate-900 border border-white/10 rounded-2xl p-4 text-sm text-slate-400">
-              Nenhuma TV pareada ainda. Clique em <strong>Adicionar Tela</strong> e digite o código da TV.
-            </div>
-          )}
-          {devices.map((d) => {
-            const st = statuses[d.id];
-            const active = selectedDevice?.id === d.id;
-            return (
-              <button
-                key={d.id}
-                onClick={() => setSelectedId(d.id)}
-                className={`w-full text-left p-4 rounded-2xl border transition cursor-pointer ${
-                  active
-                    ? 'bg-sky-600/20 border-sky-400/50'
-                    : 'bg-slate-900 border-white/10 hover:border-white/25'
-                }`}
-              >
-                <div className="flex items-center justify-between mb-1">
-                  <span className="font-bold truncate">{d.name}</span>
-                  {st?.online ? (
-                    <span className="inline-flex items-center gap-1 text-xs text-emerald-400">
-                      <Wifi className="w-3.5 h-3.5" /> Online
-                    </span>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-xs text-slate-500">
-                      <WifiOff className="w-3.5 h-3.5" /> Offline
-                    </span>
-                  )}
+      {/* Main Area */}
+      <main className="max-w-4xl mx-auto px-5 pt-6">
+        {selectedDevice ? (
+          <DeviceEditor
+            device={selectedDevice}
+            otherDevices={devices.filter((d) => d.id !== selectedDevice.id)}
+            onSave={saveDeviceConfig}
+            onDelete={async (id) => {
+              await deleteDevice(id);
+              setSelectedId(null);
+            }}
+          />
+        ) : (
+          <>
+            {devices.length === 0 ? (
+              <div className="mt-16 text-center text-slate-400 space-y-3">
+                <div className="w-16 h-16 mx-auto rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center">
+                  <Tv className="w-8 h-8 text-slate-500" />
                 </div>
-                {st && (
-                  <div className="text-xs text-slate-400 flex items-center gap-2 mt-1">
-                    <HardDrive className="w-3 h-3" />
-                    <span>Cache: {st.cacheUsedMB ?? 0}MB</span>
-                    {st.freeStorageMB > 0 && <span>• Livre: {st.freeStorageMB}MB</span>}
-                  </div>
-                )}
-              </button>
-            );
-          })}
-        </aside>
+                <p className="text-lg font-medium text-slate-200">Nenhuma TV pareada ainda</p>
+                <p className="text-sm max-w-xs mx-auto">
+                  Toque no botão <strong>+</strong> abaixo e digite o código exibido na sua TV ou tablet.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
+                {devices.map((d) => {
+                  const st = statuses[d.id];
+                  const isOnline = Boolean(st?.online);
+                  return (
+                    <button
+                      key={d.id}
+                      onClick={() => setSelectedId(d.id)}
+                      className="relative aspect-[4/3] rounded-3xl bg-slate-900/90 hover:bg-slate-800/90 border border-white/10 hover:border-sky-400/50 p-5 flex flex-col items-center justify-center text-center transition shadow-lg cursor-pointer group"
+                    >
+                      {/* Online / Offline status dot (top-right) */}
+                      <span
+                        title={isOnline ? 'Online' : 'Offline'}
+                        className={`absolute top-4 right-4 w-3.5 h-3.5 rounded-full ${
+                          isOnline
+                            ? 'bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.9)]'
+                            : 'bg-rose-500 shadow-[0_0_10px_rgba(244,63,94,0.85)]'
+                        }`}
+                      />
 
-        <main className="lg:col-span-9">
-          {selectedDevice ? (
-            <DeviceEditor
-              device={selectedDevice}
-              otherDevices={devices.filter((d) => d.id !== selectedDevice.id)}
-              onSave={saveDeviceConfig}
-              onDelete={async (id) => {
-                await deleteDevice(id);
-                setSelectedId(null);
-              }}
-            />
-          ) : (
-            <div className="bg-slate-900 border border-white/10 rounded-2xl p-12 text-center text-slate-400">
-              Selecione ou pareie uma TV para configurar os conteúdos dela de forma independente.
-            </div>
-          )}
-        </main>
-      </div>
+                      <Tv className="w-8 h-8 text-slate-400 group-hover:text-sky-400 mb-3 transition" />
+                      <span className="text-lg font-bold text-white truncate max-w-full">
+                        {d.name}
+                      </span>
+                      <span
+                        className={`text-xs mt-1 ${
+                          isOnline ? 'text-emerald-400' : 'text-slate-500'
+                        }`}
+                      >
+                        {isOnline ? 'Online' : 'Offline'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </>
+        )}
+      </main>
 
+      {/* Centered Circular "+" FAB (only on grid home) */}
+      {!selectedDevice && (
+        <button
+          onClick={() => setShowPair(true)}
+          title="Adicionar TV"
+          className="fixed bottom-7 left-1/2 -translate-x-1/2 z-30 w-16 h-16 rounded-full bg-sky-500 hover:bg-sky-400 active:scale-95 text-white shadow-[0_8px_30px_rgba(14,165,233,0.45)] flex items-center justify-center transition cursor-pointer"
+        >
+          <Plus className="w-8 h-8 stroke-[2.5]" />
+        </button>
+      )}
+
+      {/* Modal: Parear Nova TV */}
       {showPair && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-white/15 rounded-2xl p-6 max-w-md w-full space-y-4">
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-white/15 rounded-3xl p-6 max-w-md w-full space-y-4">
             <h3 className="text-xl font-bold">Parear Nova TV / Tablet</h3>
             {pairError && <div className="text-sm text-rose-400">{pairError}</div>}
             <input
               value={pairCode}
               onChange={(e) => setPairCode(e.target.value.toUpperCase())}
               placeholder="Código da TV (ex: AB3K9P)"
-              maxLength={6}
+              maxLength={8}
               className="w-full px-4 py-3 rounded-xl bg-slate-950 border border-white/10 font-mono text-2xl tracking-widest uppercase text-center"
             />
             <input
               value={pairName}
               onChange={(e) => setPairName(e.target.value)}
-              placeholder="Nome desta tela (ex: TV Sala)"
+              placeholder="Nome desta tela (ex: TV 1)"
               className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-white/10"
             />
             <div className="flex justify-end gap-2">
-              <button onClick={() => setShowPair(false)} className="px-4 py-2 rounded-xl bg-white/10 cursor-pointer">
+              <button
+                onClick={() => setShowPair(false)}
+                className="px-4 py-2 rounded-xl bg-white/10 cursor-pointer"
+              >
                 Cancelar
               </button>
-              <button onClick={handlePair} className="px-4 py-2 rounded-xl bg-sky-600 font-semibold cursor-pointer">
+              <button
+                onClick={handlePair}
+                className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 font-semibold cursor-pointer"
+              >
                 Parear
               </button>
             </div>
@@ -214,26 +290,136 @@ export function AdminApp() {
         </div>
       )}
 
+      {/* Modal: Logs & Diagnóstico dos Aparelhos */}
+      {showLogs && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-white/15 rounded-3xl p-6 max-w-2xl w-full max-h-[85vh] flex flex-col">
+            <div className="flex items-center justify-between mb-4">
+              <div className="flex items-center gap-2">
+                <FileText className="w-5 h-5 text-sky-400" />
+                <h3 className="text-xl font-bold">Logs dos Aparelhos</h3>
+              </div>
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={handleCopyLogs}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold cursor-pointer"
+                >
+                  {copiedLogs ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                  {copiedLogs ? 'Copiado!' : 'Copiar Relatório'}
+                </button>
+                <button
+                  onClick={() => setShowLogs(false)}
+                  className="p-1.5 rounded-xl bg-white/10 hover:bg-white/20 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-y-auto space-y-3 pr-1">
+              {devices.length === 0 && (
+                <p className="text-sm text-slate-400 text-center py-8">
+                  Nenhum aparelho pareado para coletar logs.
+                </p>
+              )}
+              {devices.map((d) => {
+                const st = statuses[d.id];
+                const isOnline = Boolean(st?.online);
+                return (
+                  <div
+                    key={d.id}
+                    className="bg-slate-950 border border-white/10 rounded-2xl p-4 space-y-2 text-sm"
+                  >
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <span className="font-bold text-white">{d.name}</span>
+                        <span className="ml-2 text-xs text-slate-500 font-mono">{d.id.slice(0, 8)}</span>
+                      </div>
+                      <span
+                        className={`inline-flex items-center gap-1.5 text-xs font-semibold ${
+                          isOnline ? 'text-emerald-400' : 'text-rose-400'
+                        }`}
+                      >
+                        <span
+                          className={`w-2 h-2 rounded-full ${
+                            isOnline ? 'bg-emerald-400' : 'bg-rose-500'
+                          }`}
+                        />
+                        {isOnline ? 'Online' : 'Offline'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs text-slate-400">
+                      <div>Slide atual: <strong className="text-slate-200">{st?.currentSlide || '—'}</strong></div>
+                      <div>Última sync: <strong className="text-slate-200">{formatTime(st?.lastSync)}</strong></div>
+                      <div className="flex items-center gap-1">
+                        <HardDrive className="w-3 h-3" />
+                        <span>
+                          Cache <strong className="text-slate-200">{st?.cacheUsedMB ?? 0}MB</strong>
+                          {st?.freeStorageMB ? ` • Livre ${st.freeStorageMB}MB` : ''}
+                        </span>
+                      </div>
+                    </div>
+
+                    {st?.warnings && st.warnings.length > 0 && (
+                      <div className="bg-amber-500/10 border border-amber-400/25 rounded-xl p-2.5 text-xs text-amber-200 space-y-1">
+                        <div className="flex items-center gap-1 font-semibold text-amber-300">
+                          <AlertTriangle className="w-3.5 h-3.5" /> Alertas recentes:
+                        </div>
+                        {st.warnings.map((w, idx) => (
+                          <div key={idx}>• {w}</div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal: Configurações (Drive API Key + Sair) */}
       {showSettings && (
-        <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-          <div className="bg-slate-900 border border-white/15 rounded-2xl p-6 max-w-md w-full space-y-4">
-            <h3 className="text-xl font-bold">Chave Google Drive API (Gratuita)</h3>
-            <p className="text-xs text-slate-400">
-              Necessária para listar pastas públicas e baixar vídeos maiores que 100 MB sem aviso de vírus.
-            </p>
-            <input
-              value={driveApiKey}
-              onChange={(e) => setDriveApiKey(e.target.value)}
-              placeholder="AIzaSy..."
-              className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-white/10 font-mono text-sm"
-            />
-            <div className="flex justify-end gap-2">
-              <button onClick={() => setShowSettings(false)} className="px-4 py-2 rounded-xl bg-white/10 cursor-pointer">
-                Cancelar
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-white/15 rounded-3xl p-6 max-w-md w-full space-y-4">
+            <h3 className="text-xl font-bold">Configurações</h3>
+            <div>
+              <label className="block text-sm text-slate-300 mb-1">
+                Chave Google Drive API (Gratuita)
+              </label>
+              <p className="text-xs text-slate-400 mb-2">
+                Necessária para listar pastas públicas e baixar vídeos maiores que 100 MB.
+              </p>
+              <input
+                value={driveApiKey}
+                onChange={(e) => setDriveApiKey(e.target.value)}
+                placeholder="AIzaSy..."
+                className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-white/10 font-mono text-sm"
+              />
+            </div>
+
+            <div className="flex items-center justify-between pt-2 border-t border-white/10">
+              <button
+                onClick={() => auth && signOut(auth)}
+                className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white text-sm font-semibold cursor-pointer"
+              >
+                <LogOut className="w-4 h-4" /> Sair da Conta
               </button>
-              <button onClick={handleSaveApiKey} className="px-4 py-2 rounded-xl bg-sky-600 font-semibold cursor-pointer">
-                Salvar Chave
-              </button>
+              <div className="flex gap-2">
+                <button
+                  onClick={() => setShowSettings(false)}
+                  className="px-4 py-2 rounded-xl bg-white/10 cursor-pointer"
+                >
+                  Fechar
+                </button>
+                <button
+                  onClick={handleSaveApiKey}
+                  className="px-4 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 font-semibold cursor-pointer"
+                >
+                  Salvar
+                </button>
+              </div>
             </div>
           </div>
         </div>
