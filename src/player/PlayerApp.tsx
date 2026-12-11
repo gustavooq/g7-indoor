@@ -59,36 +59,61 @@ export function PlayerApp() {
   });
   const tapCountRef = useRef({ count: 0, lastAt: 0 });
 
-  // Bootstrap auth + cached config + pairing
+  // Bootstrap auth + cached config + Netflix-style pairing flow
   useEffect(() => {
     let unsubDevice = () => {};
     let unsubPairing = () => {};
     let cancelled = false;
+
+    const attachDeviceListener = (deviceId: string) => {
+      unsubDevice();
+      unsubDevice = subscribeDeviceConfig(deviceId, (docData) => {
+        if (cancelled) return;
+        if (docData) {
+          setDeviceDoc(docData);
+          setPairingCode('');
+        } else {
+          // Device was deleted from Admin Panel -> go back to pairing
+          clearCachedDeviceDoc().catch(() => {});
+          setDeviceDoc(null);
+          startPairing();
+        }
+      });
+    };
+
+    const startPairing = async () => {
+      try {
+        const { deviceId, playerUid } = await ensurePlayerAuth();
+        if (cancelled || !isFirebaseConfigured()) return;
+        const code = await createPairingRequest(deviceId, playerUid);
+        if (cancelled) return;
+        setPairingCode(code);
+        unsubPairing();
+        unsubPairing = subscribePairingStatus(code, (pairedDeviceId) => {
+          if (cancelled) return;
+          unsubPairing();
+          attachDeviceListener(pairedDeviceId);
+        });
+      } catch (err) {
+        console.error('Erro ao gerar código de pareamento:', err);
+      }
+    };
 
     (async () => {
       setOverlayPerm(await canDrawOverlays());
       const cached = await loadCachedDeviceDoc();
       if (cached && !cancelled) {
         setDeviceDoc(cached);
+        await ensurePlayerAuth();
+        if (!cancelled && isFirebaseConfigured()) {
+          attachDeviceListener(cached.id);
+        }
+        return;
       }
 
-      const { deviceId, playerUid } = await ensurePlayerAuth();
-      if (cancelled || !isFirebaseConfigured()) return;
-
-      unsubDevice = subscribeDeviceConfig(deviceId, async (docData) => {
-        if (docData) {
-          setDeviceDoc(docData);
-          setPairingCode('');
-        } else {
-          setDeviceDoc(null);
-          const code = await createPairingRequest(deviceId, playerUid);
-          if (!cancelled) setPairingCode(code);
-          unsubPairing();
-          unsubPairing = subscribePairingStatus(code, () => {
-            // subscribeDeviceConfig will pick up the new device doc automatically
-          });
-        }
-      });
+      if (!cancelled && isFirebaseConfigured()) {
+        await startPairing();
+      }
     })();
 
     return () => {

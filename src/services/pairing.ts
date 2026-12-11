@@ -82,7 +82,7 @@ export async function claimPairingCode(
   driveApiKey?: string
 ): Promise<string> {
   if (!db) throw new Error('Firebase não configurado.');
-  const code = rawCode.trim().toUpperCase();
+  const code = rawCode.replace(/[^a-zA-Z0-9]/g, '').toUpperCase();
   const codeRef = doc(db, 'pairingCodes', code);
   const snap = await getDoc(codeRef);
   if (!snap.exists()) {
