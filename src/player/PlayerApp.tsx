@@ -254,9 +254,9 @@ export function PlayerApp() {
 
   const registerTriplePress = useCallback(() => {
     const now = Date.now();
-    const recent = triplePressRef.current.filter((t) => now - t <= 3000);
+    const recent = triplePressRef.current.filter((t) => now - t <= 10000);
     recent.push(now);
-    if (recent.length >= 3) {
+    if (recent.length >= 7) {
       triplePressRef.current = [];
       setPinInput('');
       setPinError('');
