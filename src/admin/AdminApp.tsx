@@ -39,6 +39,8 @@ export function AdminApp() {
   const [statuses, setStatuses] = useState<Record<string, DeviceStatus | null>>({});
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [driveApiKey, setDriveApiKey] = useState('');
+  const [cloudinaryCloudName, setCloudinaryCloudName] = useState('');
+  const [cloudinaryUploadPreset, setCloudinaryUploadPreset] = useState('');
   const [showPair, setShowPair] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showLogs, setShowLogs] = useState(false);
@@ -61,7 +63,12 @@ export function AdminApp() {
   useEffect(() => {
     if (!user || !db) return;
     getDoc(doc(db, 'users', user.uid)).then((snap) => {
-      if (snap.exists()) setDriveApiKey((snap.data().driveApiKey as string) || '');
+      if (snap.exists()) {
+        const d = snap.data();
+        setDriveApiKey((d.driveApiKey as string) || '');
+        setCloudinaryCloudName((d.cloudinaryCloudName as string) || '');
+        setCloudinaryUploadPreset((d.cloudinaryUploadPreset as string) || '');
+      }
     });
     return subscribeOwnerDevices(user.uid, (list) => {
       setDevices(list);
@@ -106,7 +113,16 @@ export function AdminApp() {
   const handleSaveApiKey = async () => {
     const firestore = db;
     if (!firestore) return;
-    await setDoc(doc(firestore, 'users', user.uid), { driveApiKey, updatedAt: Date.now() }, { merge: true });
+    await setDoc(
+      doc(firestore, 'users', user.uid),
+      {
+        driveApiKey,
+        cloudinaryCloudName,
+        cloudinaryUploadPreset,
+        updatedAt: Date.now(),
+      },
+      { merge: true }
+    );
     await Promise.all(
       devices.map((d) => updateDoc(doc(firestore, 'devices', d.id), { driveApiKey }))
     );
@@ -182,7 +198,10 @@ export function AdminApp() {
         {selectedDevice ? (
           <DeviceEditor
             device={selectedDevice}
+            status={statuses[selectedDevice.id]}
             otherDevices={devices.filter((d) => d.id !== selectedDevice.id)}
+            cloudinaryCloudName={cloudinaryCloudName}
+            cloudinaryUploadPreset={cloudinaryUploadPreset}
             onSave={saveDeviceConfig}
             onDelete={async (id) => {
               await deleteDevice(id);
@@ -396,6 +415,24 @@ export function AdminApp() {
                 onChange={(e) => setDriveApiKey(e.target.value)}
                 placeholder="AIzaSy..."
                 className="w-full px-4 py-2.5 rounded-xl bg-slate-950 border border-white/10 font-mono text-sm"
+              />
+            </div>
+
+            <div className="pt-2 border-t border-white/10 space-y-2">
+              <label className="block text-sm text-slate-300">
+                Cloudinary (Upload Direto Grátis — sem cartão)
+              </label>
+              <input
+                value={cloudinaryCloudName}
+                onChange={(e) => setCloudinaryCloudName(e.target.value)}
+                placeholder="Cloud Name (ex: dxyz123)"
+                className="w-full px-4 py-2 rounded-xl bg-slate-950 border border-white/10 font-mono text-xs"
+              />
+              <input
+                value={cloudinaryUploadPreset}
+                onChange={(e) => setCloudinaryUploadPreset(e.target.value)}
+                placeholder="Upload Preset Unsigned (ex: midia_indoor)"
+                className="w-full px-4 py-2 rounded-xl bg-slate-950 border border-white/10 font-mono text-xs"
               />
             </div>
 

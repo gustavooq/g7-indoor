@@ -7,6 +7,16 @@ export interface NoticeItem {
   startAt?: string;
   expiresAt?: string;
   enabled: boolean;
+  pinned?: boolean;
+}
+
+export interface UploadedMediaItem {
+  id: string;
+  name: string;
+  url: string;
+  kind: 'image' | 'video';
+  size: number;
+  uploadedAt: number;
 }
 
 export interface DriveMediaItem {
@@ -50,6 +60,14 @@ export interface QuoteItem {
   fetchedAt: number;
 }
 
+export type OverlayPosition = 'bottom-right' | 'bottom-left' | 'top-right';
+export type RotationDeg = 0 | 90 | 180 | 270;
+
+export interface RemoteCommand {
+  type: 'sync' | 'reload' | 'clear_cache';
+  issuedAt: number;
+}
+
 export interface DeviceConfig {
   drive: {
     folderUrl: string;
@@ -57,6 +75,7 @@ export interface DeviceConfig {
     imageDurationSec: number;
     maxFileSizeMB: number;
   };
+  uploadedMedia: UploadedMediaItem[];
   notices: NoticeItem[];
   rss: {
     enabled: boolean;
@@ -82,10 +101,15 @@ export interface DeviceConfig {
     qrEnabled: boolean;
     qrLabel: string;
     qrUrl: string;
+    position: OverlayPosition;
   };
   playback: {
     interleaveEvery: number;
     maxCacheMB: number;
+    fitMode: 'cover' | 'contain';
+    videoMuted: boolean;
+    order: 'sequential' | 'shuffle';
+    rotationDeg: RotationDeg;
   };
   nightMode: {
     enabled: boolean;
@@ -101,6 +125,7 @@ export interface DeviceDoc {
   playerUid: string;
   name: string;
   driveApiKey?: string;
+  pendingCommand?: RemoteCommand;
   config: DeviceConfig;
   createdAt: number;
   updatedAt: number;
@@ -134,6 +159,7 @@ export function createDefaultDeviceConfig(): DeviceConfig {
       imageDurationSec: 10,
       maxFileSizeMB: 150,
     },
+    uploadedMedia: [],
     notices: [],
     rss: {
       enabled: true,
@@ -159,10 +185,15 @@ export function createDefaultDeviceConfig(): DeviceConfig {
       qrEnabled: false,
       qrLabel: '',
       qrUrl: '',
+      position: 'bottom-right',
     },
     playback: {
       interleaveEvery: 2,
       maxCacheMB: 500,
+      fitMode: 'contain',
+      videoMuted: true,
+      order: 'sequential',
+      rotationDeg: 0,
     },
     nightMode: {
       enabled: false,

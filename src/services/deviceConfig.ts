@@ -1,7 +1,7 @@
 import { doc, onSnapshot, updateDoc, deleteDoc, collection, query, where } from 'firebase/firestore';
 import { Preferences } from '@capacitor/preferences';
 import { db } from '../lib/firebase';
-import type { DeviceConfig, DeviceDoc } from '../types/models';
+import type { DeviceConfig, DeviceDoc, RemoteCommand } from '../types/models';
 
 const LOCAL_DEVICE_KEY = 'midia_cached_device_doc_v1';
 
@@ -72,4 +72,15 @@ export async function saveDeviceConfig(
 export async function deleteDevice(deviceId: string): Promise<void> {
   if (!db) throw new Error('Firebase não configurado.');
   await deleteDoc(doc(db, 'devices', deviceId));
+}
+
+export async function sendRemoteCommand(
+  deviceId: string,
+  type: RemoteCommand['type']
+): Promise<void> {
+  if (!db) throw new Error('Firebase não configurado.');
+  await updateDoc(doc(db, 'devices', deviceId), {
+    pendingCommand: { type, issuedAt: Date.now() },
+    updatedAt: Date.now(),
+  });
 }

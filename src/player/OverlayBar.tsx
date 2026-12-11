@@ -32,9 +32,16 @@ export function OverlayBar({ overlay }: Props) {
   const timeStr = now.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
   const dateStr = now.toLocaleDateString('pt-BR', { weekday: 'short', day: '2-digit', month: 'short' });
 
+  const posClass =
+    overlay.position === 'bottom-left'
+      ? 'bottom-5 left-6 flex-row-reverse'
+      : overlay.position === 'top-right'
+        ? 'top-5 right-6 items-start'
+        : 'bottom-5 right-6 items-end';
+
   return (
     <div
-      className="fixed bottom-5 right-6 z-20 flex items-end gap-4 pointer-events-none transition-transform duration-1000"
+      className={`fixed z-20 flex gap-4 pointer-events-none transition-transform duration-1000 ${posClass}`}
       style={{ transform: `translate(${shift.x}px, ${shift.y}px)` }}
     >
       {overlay.showClock && (

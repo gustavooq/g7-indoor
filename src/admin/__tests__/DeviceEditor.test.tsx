@@ -37,9 +37,11 @@ describe('DeviceEditor', () => {
       />
     );
 
+    fireEvent.click(getByText('Aparelho'));
     const select = getByLabelText('Copiar configuração de outra TV');
     fireEvent.change(select, { target: { value: 'tv-a' } });
 
+    fireEvent.click(getByText('Mídia'));
     const folderInput = getByLabelText('Link da pasta pública do Google Drive') as HTMLInputElement;
     expect(folderInput.value).toBe('https://drive.google.com/drive/folders/TV_A');
 

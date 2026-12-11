@@ -4,10 +4,17 @@ import type { SlideItem } from '../types/models';
 
 interface Props {
   slide: SlideItem;
+  fitMode?: 'cover' | 'contain';
+  videoMuted?: boolean;
   onComplete: () => void;
 }
 
-export function SlideRenderer({ slide, onComplete }: Props) {
+export function SlideRenderer({
+  slide,
+  fitMode = 'contain',
+  videoMuted = true,
+  onComplete,
+}: Props) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const completedRef = useRef(false);
 
@@ -38,6 +45,8 @@ export function SlideRenderer({ slide, onComplete }: Props) {
     return () => window.clearTimeout(timer);
   }, [slide.id]);
 
+  const fitClass = fitMode === 'cover' ? 'object-cover' : 'object-contain';
+
   if (slide.kind === 'image') {
     return (
       <div className="w-full h-full bg-black flex items-center justify-center">
@@ -45,7 +54,7 @@ export function SlideRenderer({ slide, onComplete }: Props) {
           src={slide.src}
           alt={slide.name}
           onError={triggerComplete}
-          className="w-full h-full object-contain"
+          className={`w-full h-full ${fitClass}`}
         />
       </div>
     );
@@ -58,11 +67,12 @@ export function SlideRenderer({ slide, onComplete }: Props) {
           ref={videoRef}
           src={slide.src}
           autoPlay
+          muted={videoMuted}
           playsInline
           onEnded={triggerComplete}
           onError={triggerComplete}
           onStalled={() => window.setTimeout(triggerComplete, 8000)}
-          className="w-full h-full object-contain"
+          className={`w-full h-full ${fitClass}`}
         />
       </div>
     );

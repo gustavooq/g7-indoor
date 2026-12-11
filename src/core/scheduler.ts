@@ -38,7 +38,25 @@ export interface BuildQueueParams {
 export function buildSlideQueue(params: BuildQueueParams): SlideItem[] {
   const { media, notices, rss, rssFetchedAt, weather, quotes, config, nowMs } = params;
 
-  const mediaSlides: SlideItem[] = media.map((m) =>
+  const activeNotices = filterActiveNotices(notices, nowMs);
+
+  // Urgent / Pinned notice mode: locks screen on pinned notice(s)
+  const pinnedNotices = activeNotices.filter((n) => n.pinned);
+  if (pinnedNotices.length > 0) {
+    return pinnedNotices.map((n) => ({
+      kind: 'notice',
+      id: `notice-${n.id}`,
+      notice: n,
+      durationSec: Math.max(5, n.durationSec || 10),
+    }));
+  }
+
+  let orderedMedia = [...media];
+  if (config.playback.order === 'shuffle' && orderedMedia.length > 1) {
+    orderedMedia = orderedMedia.sort(() => Math.random() - 0.5);
+  }
+
+  const mediaSlides: SlideItem[] = orderedMedia.map((m) =>
     m.kind === 'video'
       ? { kind: 'video', id: `video-${m.id}`, src: m.localSrc || m.downloadUrl, name: m.name }
       : {
@@ -52,7 +70,7 @@ export function buildSlideQueue(params: BuildQueueParams): SlideItem[] {
 
   const interleavePool: SlideItem[] = [];
 
-  for (const n of filterActiveNotices(notices, nowMs)) {
+  for (const n of activeNotices) {
     interleavePool.push({
       kind: 'notice',
       id: `notice-${n.id}`,

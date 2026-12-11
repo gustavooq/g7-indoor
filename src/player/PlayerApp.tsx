@@ -58,6 +58,7 @@ export function PlayerApp() {
     warnings: [] as string[],
   });
   const tapCountRef = useRef({ count: 0, lastAt: 0 });
+  const lastCmdRef = useRef<number>(Date.now());
 
   // Bootstrap auth + cached config + Netflix-style pairing flow
   useEffect(() => {
@@ -137,12 +138,25 @@ export function PlayerApp() {
       );
       warnings.push(...driveRes.warnings);
 
-      const cacheRes = await syncMediaCache(driveRes.items, cfg.playback.maxCacheMB);
+      const uploadedAsDrive: DriveMediaItem[] = (cfg.uploadedMedia || []).map((u) => ({
+        id: u.id,
+        name: u.name,
+        mimeType: u.kind === 'video' ? 'video/mp4' : 'image/jpeg',
+        kind: u.kind,
+        size: u.size,
+        modifiedTime: String(u.uploadedAt),
+        downloadUrl: u.url,
+      }));
+
+      const cacheRes = await syncMediaCache(
+        [...uploadedAsDrive, ...driveRes.items],
+        cfg.playback.maxCacheMB
+      );
       warnings.push(...cacheRes.warnings);
       setMedia(cacheRes.localItems);
       statsRef.current.cacheUsedMB = cacheRes.cacheUsedMB;
     } catch {
-      warnings.push('Falha ao sincronizar mídias do Google Drive.');
+      warnings.push('Falha ao sincronizar mídias.');
     }
 
     if (cfg.rss.enabled && cfg.rss.feeds.length > 0) {
@@ -187,6 +201,22 @@ export function PlayerApp() {
     const timer = window.setInterval(() => syncAllContent(deviceDoc), refreshMs);
     return () => window.clearInterval(timer);
   }, [deviceDoc, syncAllContent]);
+
+  // Handle remote commands (sync / reload / clear_cache)
+  useEffect(() => {
+    const cmd = deviceDoc?.pendingCommand;
+    if (!cmd || cmd.issuedAt <= lastCmdRef.current) return;
+    lastCmdRef.current = cmd.issuedAt;
+    if (cmd.type === 'reload') {
+      window.location.reload();
+    } else if (cmd.type === 'clear_cache' && deviceDoc) {
+      syncMediaCache([], deviceDoc.config.playback.maxCacheMB).then(() =>
+        syncAllContent(deviceDoc)
+      );
+    } else if (cmd.type === 'sync' && deviceDoc) {
+      syncAllContent(deviceDoc);
+    }
+  }, [deviceDoc?.pendingCommand?.issuedAt]);
 
   // RTDB presence
   useEffect(() => {
@@ -310,8 +340,26 @@ export function PlayerApp() {
     );
   }
 
+  const rotation = deviceDoc.config.playback.rotationDeg || 0;
+  const rotationStyle =
+    rotation === 90 || rotation === 270
+      ? {
+          width: '100vh',
+          height: '100vw',
+          transform: `translate(-50%, -50%) rotate(${rotation}deg)`,
+          position: 'fixed' as const,
+          top: '50%',
+          left: '50%',
+        }
+      : rotation === 180
+        ? { transform: 'rotate(180deg)' }
+        : undefined;
+
   return (
-    <div className="relative w-full h-full bg-black overflow-hidden select-none">
+    <div
+      className="relative w-full h-full bg-black overflow-hidden select-none"
+      style={rotationStyle}
+    >
       {/* Hidden 5-tap trigger in top-left corner for tablets */}
       <div
         onClick={handleCornerTap}
@@ -322,6 +370,8 @@ export function PlayerApp() {
         <SlideRenderer
           key={activeSlide.id}
           slide={activeSlide}
+          fitMode={deviceDoc.config.playback.fitMode}
+          videoMuted={deviceDoc.config.playback.videoMuted}
           onComplete={() => setSlideIdx((i) => i + 1)}
         />
       ) : (
