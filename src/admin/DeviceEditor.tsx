@@ -939,10 +939,13 @@ export function DeviceEditor({
             <div className="pt-3 border-t border-white/10">
               <button
                 type="button"
-                onClick={() => onDelete(device.id)}
+                onClick={async () => {
+                  await sendRemoteCommand(device.id, 'unpair').catch(() => {});
+                  await onDelete(device.id);
+                }}
                 className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-rose-600/20 hover:bg-rose-600 text-rose-300 hover:text-white font-semibold cursor-pointer"
               >
-                <Trash2 className="w-4 h-4" /> Remover esta TV do Painel
+                <Trash2 className="w-4 h-4" /> Deslogar / Desvincular esta TV
               </button>
             </div>
           </section>

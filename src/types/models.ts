@@ -64,7 +64,7 @@ export type OverlayPosition = 'bottom-right' | 'bottom-left' | 'top-right';
 export type RotationDeg = 0 | 90 | 180 | 270;
 
 export interface RemoteCommand {
-  type: 'sync' | 'reload' | 'clear_cache';
+  type: 'sync' | 'reload' | 'clear_cache' | 'unpair';
   issuedAt: number;
 }
 

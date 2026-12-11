@@ -47,6 +47,9 @@ export function PlayerApp() {
   const [quotes, setQuotes] = useState<QuoteItem[]>([]);
   const [slideIdx, setSlideIdx] = useState(0);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [logoutStep, setLogoutStep] = useState<'closed' | 'confirm' | 'pin'>('closed');
+  const [pinInput, setPinInput] = useState('');
+  const [pinError, setPinError] = useState('');
   const [nightActive, setNightActive] = useState(false);
   const [overlayPerm, setOverlayPerm] = useState(true);
 
@@ -57,7 +60,7 @@ export function PlayerApp() {
     currentSlide: 'Aguardando...',
     warnings: [] as string[],
   });
-  const tapCountRef = useRef({ count: 0, lastAt: 0 });
+  const triplePressRef = useRef<number[]>([]);
   const lastCmdRef = useRef<number>(Date.now());
 
   // Bootstrap auth + cached config + Netflix-style pairing flow
@@ -202,12 +205,14 @@ export function PlayerApp() {
     return () => window.clearInterval(timer);
   }, [deviceDoc, syncAllContent]);
 
-  // Handle remote commands (sync / reload / clear_cache)
+  // Handle remote commands (sync / reload / clear_cache / unpair)
   useEffect(() => {
     const cmd = deviceDoc?.pendingCommand;
     if (!cmd || cmd.issuedAt <= lastCmdRef.current) return;
     lastCmdRef.current = cmd.issuedAt;
-    if (cmd.type === 'reload') {
+    if (cmd.type === 'unpair') {
+      clearCachedDeviceDoc().then(() => window.location.reload());
+    } else if (cmd.type === 'reload') {
       window.location.reload();
     } else if (cmd.type === 'clear_cache' && deviceDoc) {
       syncMediaCache([], deviceDoc.config.playback.maxCacheMB).then(() =>
@@ -247,30 +252,37 @@ export function PlayerApp() {
     return () => window.clearInterval(t);
   }, [deviceDoc]);
 
-  // Remote control (Enter/OK long-press or 'm') to open hidden menu
+  const registerTriplePress = useCallback(() => {
+    const now = Date.now();
+    const recent = triplePressRef.current.filter((t) => now - t <= 3000);
+    recent.push(now);
+    if (recent.length >= 3) {
+      triplePressRef.current = [];
+      setPinInput('');
+      setPinError('');
+      setLogoutStep('confirm');
+    } else {
+      triplePressRef.current = recent;
+    }
+  }, []);
+
+  // Remote control: 3 presses in <3s opens logout prompt; 'm' toggles diagnostics menu
   useEffect(() => {
-    let holdTimer: number | null = null;
     const onKeyDown = (e: KeyboardEvent) => {
+      if (logoutStep !== 'closed') return;
       if (e.key === 'm' || e.key === 'M') {
         setMenuOpen((v) => !v);
+        return;
       }
-      if (e.key === 'Enter' && !holdTimer) {
-        holdTimer = window.setTimeout(() => setMenuOpen(true), 2500);
-      }
-    };
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.key === 'Enter' && holdTimer) {
-        window.clearTimeout(holdTimer);
-        holdTimer = null;
+      if (e.key === 'Enter' || e.key === ' ' || e.key === 'Select' || e.key === 'ArrowCenter') {
+        registerTriplePress();
       }
     };
     window.addEventListener('keydown', onKeyDown);
-    window.addEventListener('keyup', onKeyUp);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
-      window.removeEventListener('keyup', onKeyUp);
     };
-  }, []);
+  }, [logoutStep, registerTriplePress]);
 
   const queue = useMemo(() => {
     if (!deviceDoc) return [];
@@ -294,17 +306,15 @@ export function PlayerApp() {
     }
   }, [activeSlide?.id]);
 
-  const handleCornerTap = () => {
-    const now = Date.now();
-    if (now - tapCountRef.current.lastAt > 2000) {
-      tapCountRef.current = { count: 1, lastAt: now };
+  const handleLogoutPinSubmit = async () => {
+    if (pinInput.trim() === '1010') {
+      await clearCachedDeviceDoc();
+      setLogoutStep('closed');
+      setDeviceDoc(null);
+      window.location.reload();
     } else {
-      tapCountRef.current.count += 1;
-      tapCountRef.current.lastAt = now;
-      if (tapCountRef.current.count >= 5) {
-        tapCountRef.current.count = 0;
-        setMenuOpen(true);
-      }
+      setPinError('Senha incorreta.');
+      setPinInput('');
     }
   };
 
@@ -357,14 +367,12 @@ export function PlayerApp() {
 
   return (
     <div
+      onClick={() => {
+        if (logoutStep === 'closed' && !menuOpen) registerTriplePress();
+      }}
       className="relative w-full h-full bg-black overflow-hidden select-none"
       style={rotationStyle}
     >
-      {/* Hidden 5-tap trigger in top-left corner for tablets */}
-      <div
-        onClick={handleCornerTap}
-        className="fixed top-0 left-0 w-24 h-24 z-30"
-      />
 
       {activeSlide ? (
         <SlideRenderer
@@ -385,6 +393,74 @@ export function PlayerApp() {
 
       {nightActive && (
         <div className="fixed inset-0 z-25 bg-black/85 pointer-events-none" />
+      )}
+
+      {logoutStep !== 'closed' && (
+        <div
+          onClick={(e) => e.stopPropagation()}
+          className="fixed inset-0 z-50 bg-slate-950/90 backdrop-blur-md flex items-center justify-center p-6"
+        >
+          <div className="bg-slate-900 border border-white/15 rounded-3xl p-8 max-w-md w-full text-center text-white space-y-5 shadow-2xl">
+            {logoutStep === 'confirm' ? (
+              <>
+                <h2 className="text-2xl font-bold">Deseja deslogar esta TV?</h2>
+                <p className="text-sm text-slate-400">
+                  A tela voltará para o código de pareamento.
+                </p>
+                <div className="flex gap-3 justify-center pt-2">
+                  <button
+                    autoFocus
+                    onClick={() => setLogoutStep('closed')}
+                    className="px-6 py-3 rounded-xl bg-white/10 hover:bg-white/20 font-semibold cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    onClick={() => setLogoutStep('pin')}
+                    className="px-6 py-3 rounded-xl bg-rose-600 hover:bg-rose-500 font-semibold cursor-pointer"
+                  >
+                    Sim, deslogar
+                  </button>
+                </div>
+              </>
+            ) : (
+              <>
+                <h2 className="text-2xl font-bold">Digite a senha</h2>
+                {pinError && <div className="text-sm text-rose-400">{pinError}</div>}
+                <input
+                  autoFocus
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={4}
+                  value={pinInput}
+                  onChange={(e) => {
+                    setPinError('');
+                    setPinInput(e.target.value.replace(/\D/g, ''));
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') handleLogoutPinSubmit();
+                  }}
+                  placeholder="••••"
+                  className="w-full px-4 py-3 rounded-xl bg-slate-950 border border-white/15 text-center text-3xl font-mono tracking-[0.5em]"
+                />
+                <div className="flex gap-3 justify-center pt-2">
+                  <button
+                    onClick={() => setLogoutStep('closed')}
+                    className="px-6 py-3 rounded-xl bg-white/10 hover:bg-white/20 font-semibold cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    onClick={handleLogoutPinSubmit}
+                    className="px-6 py-3 rounded-xl bg-sky-600 hover:bg-sky-500 font-semibold cursor-pointer"
+                  >
+                    Confirmar
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
       )}
 
       {menuOpen && (
